@@ -845,8 +845,9 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
               {/* Tab: Studies */}
               {activeTab === 'studies' && (
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Reale Peer-Reviewed PubMed-Studien & DOIs:</h4>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Wissenschaftliche Studien & PubMed-Quellen (auf Deutsch erklärt):</h4>
                   {productData.science?.scientificStudies?.map((study, idx) => {
+                    const displayTitle = study.titleDe || study.title;
                     const doiClean = study.doi ? study.doi.replace(/^(doi:|pmid:|\s+)/gi, '').trim() : '';
                     const studyUrl = study.url
                       ? study.url
@@ -854,7 +855,7 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
                         ? `https://pubmed.ncbi.nlm.nih.gov/${study.pmid}/`
                         : doiClean.startsWith('10.')
                           ? `https://doi.org/${doiClean}`
-                          : (doiClean.match(/^\d+$/) ? `https://pubmed.ncbi.nlm.nih.gov/${doiClean}/` : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent((study.title || study.journal) + ' ' + study.finding)}`);
+                          : (doiClean.match(/^\d+$/) ? `https://pubmed.ncbi.nlm.nih.gov/${doiClean}/` : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent((displayTitle || study.journal) + ' ' + study.finding)}`);
 
                     return (
                       <div key={idx} className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2 hover:border-amber-500/40 transition-colors">
@@ -864,8 +865,8 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
                               {study.journal}
                               {Number(study.citedBy) > 0 ? ` • ${study.citedBy} Zitate` : ''}
                             </span>
-                            {study.title && (
-                              <span className="font-semibold text-white block mt-0.5 leading-snug">{study.title}</span>
+                            {displayTitle && (
+                              <span className="font-semibold text-white block mt-0.5 leading-snug">{displayTitle}</span>
                             )}
                           </div>
                           <a
@@ -873,9 +874,9 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
                             target="_blank"
                             rel="noopener noreferrer"
                             className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-mono text-[11px] flex items-center gap-1.5 transition-all border border-amber-500/20"
-                            title="Studie auf PubMed / DOI öffnen"
+                            title="Originalquelle auf PubMed öffnen"
                           >
-                            <span>{study.pmid ? `PMID ${study.pmid}` : (study.doi || 'PubMed')}</span>
+                            <span>{study.pmid ? `Quelle (PMID ${study.pmid})` : 'Quelle öffnen'}</span>
                             <ExternalLink size={12} />
                           </a>
                         </div>

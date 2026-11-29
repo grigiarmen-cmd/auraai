@@ -53,6 +53,7 @@ import AuthModal from './components/primal/AuthModal';
 import BloodWorkModal from './components/primal/BloodWorkModal';
 import CaffeineCircadianModal from './components/primal/CaffeineCircadianModal';
 import CalorieTrackerModal from './components/primal/CalorieTrackerModal';
+import DailyNotesModal from './components/primal/DailyNotesModal';
 import InChatFoodCard from './components/primal/InChatFoodCard';
 import InChatCameraScanner from './components/primal/InChatCameraScanner';
 
@@ -130,6 +131,7 @@ export default function App() {
   const [isBloodWorkOpen, setIsBloodWorkOpen] = useState(false);
   const [isCaffeineModalOpen, setIsCaffeineModalOpen] = useState(false);
   const [isCalorieTrackerOpen, setIsCalorieTrackerOpen] = useState(false);
+  const [isDailyNotesOpen, setIsDailyNotesOpen] = useState(false);
   const [uiNotice, setUiNotice] = useState(null);
 
   const [userProfile, setUserProfile] = useState(() => {
@@ -1021,7 +1023,13 @@ export default function App() {
       setShowSlashMenu(false);
       return;
     }
-    if (lowerCmd === '/kalorien' || lowerCmd === '/tracker' || lowerCmd === '/diary') {
+    if (lowerCmd === '/notes' || lowerCmd === '/notizen' || lowerCmd === '/notiz' || lowerCmd === '/notizbuch' || lowerCmd === '/tagebuch' || lowerCmd === '/diary') {
+      setIsDailyNotesOpen(true);
+      setInput('');
+      setShowSlashMenu(false);
+      return;
+    }
+    if (lowerCmd === '/kalorien' || lowerCmd === '/tracker') {
       setIsCalorieTrackerOpen(true);
       setInput('');
       setShowSlashMenu(false);
@@ -1220,6 +1228,7 @@ export default function App() {
 
       const cleanReplyText = (data.reply || data.actionStatus || 'Erledigt!')
         .replace(/\[ACTION:.*?\]/g, '')
+        .replace(/\[VERIFIZIERTE[\s\S]*?\]/gi, '')
         .replace(/\[HEUTIGES ERNÄHRUNGSTAGEBUCH:.*?\]/gs, '')
         .replace(/\[KOFFEIN-STATUS:.*?\]/gs, '')
         .replace(/\[PATIENTEN-KONTEXT:.*?\]/gs, '')
@@ -1297,6 +1306,7 @@ export default function App() {
 
   // Slash Commands Definition (filtered dynamically as user types!)
   const ALL_SLASH_ACTIONS = [
+    { cmd: '/notes', desc: 'Notizbuch & Tages-Bilanz (Defizit/Überschuss, Makros, Mikros & Einträge editieren)', icon: BookOpen, color: 'text-emerald-400', run: () => { setShowSlashMenu(false); setInput(''); setIsDailyNotesOpen(true); } },
     { cmd: '/kalorien', desc: 'Kalorien-, Makro- & Vitamin-Tracker öffnen', icon: Flame, color: 'text-amber-400', run: () => { setShowSlashMenu(false); setInput(''); setIsCalorieTrackerOpen(true); } },
     { cmd: '/scanner', desc: 'Barcode & Produkt-Scanner starten', icon: QrCode, color: 'text-cyan-400', run: () => { setShowSlashMenu(false); setInput(''); setIsInChatCameraOpen(true); } },
     { cmd: '/meal', desc: 'Teller-Foto oder Speisekarte analysieren', icon: Camera, color: 'text-orange-400', run: () => { setShowSlashMenu(false); setInput(''); setIsMealVisionOpen(true); } },
@@ -1471,6 +1481,14 @@ export default function App() {
           <div className="flex items-center gap-1.5 min-w-0">
             {/* Desktop Feature Bar (Hidden on tiny screens where Bottom Nav handles primary navigation cleanly) */}
             <div className="hidden sm:flex items-center bg-[#13151b] border border-[#232733] rounded-xl p-0.5 gap-0.5 overflow-x-auto no-scrollbar">
+              <button
+                onClick={() => setIsDailyNotesOpen(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/15 transition-all"
+                title="Notizbuch & Tages-Bilanz (/notes)"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden lg:inline">Notes</span>
+              </button>
               <button
                 onClick={() => setIsCalorieTrackerOpen(true)}
                 className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-amber-300 hover:bg-amber-500/15 transition-all"
@@ -2087,6 +2105,14 @@ export default function App() {
         {/* Mobile Fixed Bottom Navigation Bar */}
         <nav className="sm:hidden border-t border-[#1a1c24] bg-[#0c0d12]/95 backdrop-blur-lg px-1 py-1.5 flex items-center justify-around z-30 shrink-0">
           <button
+            onClick={() => setIsDailyNotesOpen(true)}
+            className="flex flex-col items-center gap-0.5 text-zinc-400 hover:text-emerald-400 transition-colors"
+          >
+            <BookOpen className="w-4 h-4 text-emerald-400" />
+            <span className="text-[9px] font-medium">Notes</span>
+          </button>
+
+          <button
             onClick={() => setIsCalorieTrackerOpen(true)}
             className="flex flex-col items-center gap-0.5 text-zinc-400 hover:text-amber-400 transition-colors"
           >
@@ -2483,6 +2509,12 @@ export default function App() {
       )}
 
       {/* Aura Nutrition & Primal Modals */}
+      <DailyNotesModal
+        isOpen={isDailyNotesOpen}
+        onClose={() => setIsDailyNotesOpen(false)}
+        userProfile={userProfile}
+      />
+
       <CalorieTrackerModal
         isOpen={isCalorieTrackerOpen}
         onClose={() => setIsCalorieTrackerOpen(false)}

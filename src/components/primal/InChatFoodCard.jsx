@@ -444,13 +444,13 @@ export default function InChatFoodCard({
         </div>
       )}
 
-      {/* Tab 5: Live PubMed Scientific Studies & DOIs */}
+      {/* Tab 5: Live PubMed Scientific Studies (100% Deutsch + Verifizierte PubMed-Links) */}
       {activeTab === 'studies' && (
         <div className="py-3 space-y-2.5 animate-in fade-in">
           {scientificStudies.map((study, idx) => {
             const isObj = typeof study === 'object' && study !== null;
-            const title = isObj ? study.title : null;
-            const journal = isObj ? study.journal : 'PubMed Clinical Study';
+            const displayTitle = isObj ? (study.titleDe || study.title) : null;
+            const journal = isObj ? study.journal : 'Fachjournal (PubMed)';
             const finding = isObj ? study.finding : study;
             const doiRaw = isObj && study.doi ? String(study.doi).trim() : '';
             const pmidRaw = isObj && study.pmid ? String(study.pmid).trim() : '';
@@ -465,7 +465,7 @@ export default function InChatFoodCard({
                   ? `https://doi.org/${cleanDoi}`
                   : cleanDoi.match(/^\d+$/)
                     ? `https://pubmed.ncbi.nlm.nih.gov/${cleanDoi}/`
-                    : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(title || journal)}`;
+                    : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(displayTitle || journal)}`;
 
             return (
               <div key={idx} className="p-3 rounded-xl bg-[#12151f] border border-[#1e2433] hover:border-sky-500/40 transition-colors text-xs space-y-1.5">
@@ -475,9 +475,9 @@ export default function InChatFoodCard({
                       {journal}
                       {citedBy > 0 ? ` • ${citedBy} Zitate` : ''}
                     </span>
-                    {title && (
+                    {displayTitle && (
                       <span className="text-white font-semibold text-[11px] block mt-0.5 leading-snug">
-                        {title}
+                        {displayTitle}
                       </span>
                     )}
                   </div>
@@ -486,8 +486,9 @@ export default function InChatFoodCard({
                     target="_blank"
                     rel="noopener noreferrer"
                     className="shrink-0 px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-mono text-[10px] flex items-center gap-1"
+                    title="Originalquelle auf NIH PubMed öffnen"
                   >
-                    <span>{pmidRaw ? `PMID ${pmidRaw}` : 'PubMed / DOI'}</span>
+                    <span>{pmidRaw ? `Quelle (PMID ${pmidRaw})` : 'Quelle öffnen'}</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>
