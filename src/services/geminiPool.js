@@ -58,7 +58,7 @@ Erstelle eine professionelle, schonungslose und präzise ernährungsbiochemische
 
 Gib AUSSCHLIESSLICH das valide JSON ohne Markdown-Tags zurück.`;
 
-    const modelsToTry = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    const modelsToTry = ['gemini-2.5-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
 
     while (attempts < maxAttempts) {
       const apiKey = this.getCurrentKey();

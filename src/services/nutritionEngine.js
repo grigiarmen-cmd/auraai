@@ -470,7 +470,7 @@ async function runFastAiJson(promptText) {
     const geminiPool = require('./geminiPool');
     const { GoogleGenAI } = require('@google/genai');
     const keyCount = Math.max(1, (geminiPool.keys || []).length);
-    const geminiModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    const geminiModels = ['gemini-2.5-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
     for (let attempt = 0; attempt < Math.min(2, keyCount); attempt++) {
       const apiKey = geminiPool.getCurrentKey();
       if (!apiKey) break;

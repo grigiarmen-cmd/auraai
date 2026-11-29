@@ -183,7 +183,7 @@ ${formattedHistory}`;
       let lastGeminiErr = null;
       const { GoogleGenAI } = require('@google/genai');
       const primaryGeminiModel = requestedModel.startsWith('gemini-') ? requestedModel : 'gemini-2.5-flash-lite';
-      const geminiModelsToTry = [primaryGeminiModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'].filter((v, i, a) => a.indexOf(v) === i);
+      const geminiModelsToTry = [primaryGeminiModel, 'gemini-2.5-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash'].filter((v, i, a) => a.indexOf(v) === i);
 
       const parts = [{ text: effectiveUserPrompt }];
       if (image && typeof image === 'string') {
@@ -193,37 +193,35 @@ ${formattedHistory}`;
         parts.push({ inlineData: { mimeType, data: cleanBase64 } });
       }
 
-      // Up to 2 passes (with brief 700ms backoff if Google has a momentary 503 demand spike)
-      for (let pass = 0; pass < 2 && !geminiSuccess; pass++) {
-        if (pass === 1) {
-          await new Promise(r => setTimeout(r, 700));
-        }
-        for (let attempt = 0; attempt < keyCount && !geminiSuccess; attempt++) {
-          const apiKey = geminiPool.getCurrentKey();
-          if (!apiKey) break;
-          const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+      // Fast bounded per-model call so Vercel's 10s serverless limit is never exceeded
+      for (let attempt = 0; attempt < keyCount && !geminiSuccess; attempt++) {
+        const apiKey = geminiPool.getCurrentKey();
+        if (!apiKey) break;
+        const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
 
-          for (const gModel of geminiModelsToTry) {
-            try {
-              const genRes = await ai.models.generateContent({
+        for (const gModel of geminiModelsToTry) {
+          try {
+            const genRes = await Promise.race([
+              ai.models.generateContent({
                 model: gModel,
                 contents: [{ role: 'user', parts }],
                 config: { systemInstruction: systemPrompt }
-              });
-              rawReply = genRes.text || '';
-              if (rawReply) {
-                geminiSuccess = true;
-                break;
-              }
-            } catch (geminiErr) {
-              lastGeminiErr = geminiErr;
-              console.warn(`Gemini pass ${pass + 1} key #${attempt + 1} (${gModel}) failed:`, geminiErr.message);
+              }),
+              new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6500))
+            ]);
+            rawReply = genRes.text || '';
+            if (rawReply) {
+              geminiSuccess = true;
+              break;
             }
+          } catch (geminiErr) {
+            lastGeminiErr = geminiErr;
+            console.warn(`Gemini key #${attempt + 1} (${gModel}) failed:`, geminiErr.message);
           }
+        }
 
-          if (!geminiSuccess) {
-            geminiPool.rotateKey();
-          }
+        if (!geminiSuccess) {
+          geminiPool.rotateKey();
         }
       }
 
