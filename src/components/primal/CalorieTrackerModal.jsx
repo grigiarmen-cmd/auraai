@@ -4,7 +4,8 @@ const API_BASE = getApiBaseUrl();
 import { 
   Flame, Plus, Search, Trash2, X, Sparkles, CheckCircle2, Scale, 
   Clock, QrCode, Camera, ShieldCheck, AlertTriangle, ChevronRight, ChevronLeft, Zap, Droplet,
-  ChevronDown, ChevronUp, PieChart, BookOpen, Utensils, Mic, MicOff, Edit3, Activity, Heart, Send
+  ChevronDown, ChevronUp, PieChart, BookOpen, Utensils, Mic, MicOff, Edit3, Activity, Heart, Send,
+  MapPin, ExternalLink, Tag
 } from 'lucide-react';
 import { getBiochemicalProfile, scaleBiochemicalValues } from '../../services/deepNutritionService';
 
@@ -22,11 +23,56 @@ export default function CalorieTrackerModal({
   // Selected item for 3-Column Biochemical Laboratory Modal
   const [activeItemForDetail, setActiveItemForDetail] = useState(null);
   const [activeProfile, setActiveProfile] = useState(null);
+  const [itemAlternatives, setItemAlternatives] = useState([]);
+  const [loadingAlternatives, setLoadingAlternatives] = useState(false);
   const [currentGrams, setCurrentGrams] = useState(100);
   const [portionMultiplier, setPortionMultiplier] = useState(1);
   const [selectedPortionObj, setSelectedPortionObj] = useState(null);
   const [activeUnitLabel, setActiveUnitLabel] = useState('100g Standard');
   const [mealCategory, setMealCategory] = useState('Mittagessen');
+
+  // Auto-fetch cheaper local supermarket alternatives whenever an item is opened in detail view
+  useEffect(() => {
+    if (!activeItemForDetail?.name) {
+      setItemAlternatives([]);
+      setLoadingAlternatives(false);
+      return;
+    }
+    let aborted = false;
+    setLoadingAlternatives(true);
+    setItemAlternatives([]);
+
+    let coords = { lat: 54.5571, lon: 9.4022 };
+    try {
+      const saved = localStorage.getItem('aura_user_coords');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Number.isFinite(Number(parsed?.lat)) && Number.isFinite(Number(parsed?.lon))) {
+          coords = { lat: Number(parsed.lat), lon: Number(parsed.lon) };
+        }
+      }
+    } catch (e) {}
+
+    const q = activeItemForDetail.brand
+      ? `${activeItemForDetail.brand} ${activeItemForDetail.name}`
+      : activeItemForDetail.name;
+
+    fetch(`${API_BASE}/api/barcode?code=${encodeURIComponent(q)}&lat=${coords.lat}&lon=${coords.lon}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (aborted || !data) return;
+        const alts = Array.isArray(data.cheaperAlternatives) && data.cheaperAlternatives.length > 0
+          ? data.cheaperAlternatives
+          : (data.science?.cleanAlternatives || []);
+        setItemAlternatives(alts);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!aborted) setLoadingAlternatives(false);
+      });
+
+    return () => { aborted = true; };
+  }, [activeItemForDetail]);
 
   // Selected Day Offset (0 = Heute, -1 = Gestern, etc.)
   const [dayOffset, setDayOffset] = useState(0);
@@ -957,6 +1003,71 @@ export default function CalorieTrackerModal({
                     <AlertTriangle size={13} className="shrink-0 mt-0.5" />
                     <span>{scaled.antiNutrients}</span>
                   </div>
+                )}
+              </div>
+
+              {/* Cheaper Local Supermarket Alternatives */}
+              <div className="p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/25 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                    <Tag size={14} className="text-emerald-400" />
+                    <span>💰 Günstigere Alternativen in Supermärkten deiner Umgebung</span>
+                  </div>
+                  {loadingAlternatives && (
+                    <span className="text-[10px] text-emerald-400 animate-pulse">Suche Märkte in der Nähe...</span>
+                  )}
+                </div>
+
+                {loadingAlternatives ? (
+                  <div className="text-[11px] text-zinc-400 py-1">
+                    Prüfe EDEKA, Lidl, ALDI, Netto, Kaufland & REWE in deiner Umgebung...
+                  </div>
+                ) : itemAlternatives.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {itemAlternatives.slice(0, 4).map((alt, idx) => (
+                      <div key={idx} className="p-2.5 rounded-xl bg-[#0f141c] border border-emerald-500/20 flex flex-col justify-between gap-1.5">
+                        <div>
+                          <div className="flex items-start justify-between gap-1.5">
+                            <span className="text-xs font-bold text-white leading-snug">{alt.name}</span>
+                            {alt.estimatedPrice && (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold">
+                                {alt.estimatedPrice}
+                              </span>
+                            )}
+                          </div>
+                          {alt.savingsBadge && (
+                            <span className="inline-block mt-0.5 text-[10px] text-amber-300 font-semibold">
+                              {alt.savingsBadge}
+                            </span>
+                          )}
+                          <p className="text-[11px] text-zinc-400 mt-1 leading-snug">{alt.whyBetter}</p>
+                        </div>
+                        <div className="flex items-center justify-between pt-1.5 border-t border-zinc-800/80 text-[10px]">
+                          <span className="text-zinc-300 flex items-center gap-1 truncate pr-2">
+                            <MapPin size={11} className="text-emerald-400 shrink-0" />
+                            <span className="truncate">
+                              {alt.storeName || alt.whereToBuy}
+                              {alt.distanceKm !== null && alt.distanceKm !== undefined ? ` (${alt.distanceKm} km)` : ''}
+                            </span>
+                          </span>
+                          {alt.mapsUrl && (
+                            <a
+                              href={alt.mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="shrink-0 text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-0.5"
+                            >
+                              Route <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-zinc-400">
+                    Tipp: Eigenmarken wie GutBio (ALDI), Milbona Bio (Lidl) & K-Bio (Kaufland) bieten oft identische Rohstoffe 25–40 % günstiger.
+                  </p>
                 )}
               </div>
 

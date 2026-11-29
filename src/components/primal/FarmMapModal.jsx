@@ -24,6 +24,7 @@ export default function FarmMapModal({ isOpen, onClose, initialQuery }) {
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
           setUserCoords({ lat, lon });
+          try { localStorage.setItem('aura_user_coords', JSON.stringify({ lat, lon })); } catch (e) {}
           fetchLocations(lat, lon);
         },
         () => {

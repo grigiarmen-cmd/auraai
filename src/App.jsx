@@ -829,13 +829,58 @@ export default function App() {
     }
   };
 
+  const userCoordsRef = useRef({ lat: 54.5571, lon: 9.4022 });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('aura_user_coords');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Number.isFinite(Number(parsed?.lat)) && Number.isFinite(Number(parsed?.lon))) {
+          userCoordsRef.current = { lat: Number(parsed.lat), lon: Number(parsed.lon) };
+        }
+      }
+      if (navigator.permissions && navigator.geolocation) {
+        navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+          if (p.state === 'granted') {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+                userCoordsRef.current = coords;
+                localStorage.setItem('aura_user_coords', JSON.stringify(coords));
+              },
+              () => {},
+              { maximumAge: 600000, timeout: 4000 }
+            );
+          }
+        }).catch(() => {});
+      }
+    } catch (e) {}
+  }, []);
+
+  const getActiveCoords = () => {
+    try {
+      const saved = localStorage.getItem('aura_user_coords');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Number.isFinite(Number(parsed?.lat)) && Number.isFinite(Number(parsed?.lon))) {
+          userCoordsRef.current = { lat: Number(parsed.lat), lon: Number(parsed.lon) };
+        }
+      }
+    } catch (e) {}
+    return userCoordsRef.current || { lat: 54.5571, lon: 9.4022 };
+  };
+
   const handleScanInChat = async (barcode) => {
     if (!barcode) return;
     setIsInChatCameraOpen(false);
 
+    const cleanQuery = String(barcode).trim();
+    const isNumericCode = /^\d{8,14}$/.test(cleanQuery);
+
     const userMsg = {
       role: 'user',
-      text: `📷 Barcode gescannt: ${barcode}`,
+      text: isNumericCode ? `📷 Barcode gescannt: ${cleanQuery}` : `🔎 Produkt-Scan: ${cleanQuery}`,
       timestamp: 'gerade eben'
     };
 
@@ -846,15 +891,23 @@ export default function App() {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/barcode?code=${encodeURIComponent(barcode)}`);
-      if (!res.ok) throw new Error('Produkt nicht gefunden');
-      const data = await res.json();
+      const coords = getActiveCoords();
+      const res = await fetch(`${API_BASE}/api/barcode?code=${encodeURIComponent(cleanQuery)}&lat=${coords.lat}&lon=${coords.lon}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.error) {
+        throw new Error(data?.message || data?.error || 'Produkt nicht gefunden');
+      }
+
+      const altCount = Array.isArray(data.cheaperAlternatives) ? data.cheaperAlternatives.length : 0;
+      const altHint = altCount > 0
+        ? ` Außerdem habe ich **${altCount} günstigere Alternativen** in Supermärkten deiner Umgebung gefunden (Tab **„💰 Günstiger“**).`
+        : '';
 
       const assistantMsg = {
         role: 'assistant',
-        text: `Ich habe das gescannte Produkt analysiert: **${data.name || data.productName}**.\n\nHier sind die Nährwerte, der biochemische Aura Score und die zelluläre Wirkung. Bestätige unten mit 1 Klick, um es direkt in dein Ernährungstagebuch einzutragen:`,
+        text: `Ich habe das Produkt analysiert: **${data.brand ? `${data.brand} – ` : ''}${data.name || data.productName}**.\n\nHier sind die echten Nährwerte pro 100g, der biochemische Aura Score und die zelluläre Wirkung.${altHint}`,
         foodData: data,
-        workedTime: 'Biochemie-Scan abgeschlossen',
+        workedTime: 'Produkt- & Supermarkt-Scan abgeschlossen',
         timestamp: 'gerade eben'
       };
 
@@ -864,7 +917,70 @@ export default function App() {
     } catch (e) {
       const errorMsg = {
         role: 'assistant',
-        text: `⚠️ Produkt mit Barcode \`${barcode}\` konnte in der Datenbank nicht gefunden werden. Du kannst den Lebensmittelnamen direkt im **Kalorien-Tracker** (\`/kalorien\`) suchen!`,
+        text: `⚠️ Produkt \`${cleanQuery}\` konnte nicht eindeutig zugeordnet werden (${e.message || 'Unbekannter Barcode'}). Tipp: Nutze im Scanner den Button **„📸 Foto machen“** (liest Etikett & Nährwerte direkt vom Becher) oder tippe Marke + Produktname ein (z.B. \`Alnatura Ziegenjoghurt\`).`,
+        timestamp: 'gerade eben'
+      };
+      setSessions(prev => prev.map(s =>
+        s.id === activeSessionId ? { ...s, messages: [...s.messages, errorMsg] } : s
+      ));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePhotoScanInChat = async (imageBase64) => {
+    if (!imageBase64) return;
+    setIsInChatCameraOpen(false);
+
+    const userMsg = {
+      role: 'user',
+      text: '📸 Produkt-Foto gescannt (Etikett & Barcode-Erkennung)',
+      image: imageBase64,
+      timestamp: 'gerade eben'
+    };
+
+    setSessions(prev => prev.map(s =>
+      s.id === activeSessionId ? { ...s, messages: [...s.messages, userMsg] } : s
+    ));
+
+    setLoading(true);
+
+    try {
+      const coords = getActiveCoords();
+      const res = await fetch(`${API_BASE}/api/barcode`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64,
+          lat: coords.lat,
+          lon: coords.lon
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.error) {
+        throw new Error(data?.message || data?.error || 'Produkt auf dem Foto nicht erkannt');
+      }
+
+      const altCount = Array.isArray(data.cheaperAlternatives) ? data.cheaperAlternatives.length : 0;
+      const altHint = altCount > 0
+        ? ` Inklusive **${altCount} günstigeren Alternativen** aus Supermärkten in deiner Nähe!`
+        : '';
+
+      const assistantMsg = {
+        role: 'assistant',
+        text: `📸 **KI-Etiketten-Scan erfolgreich:** Ich habe **${data.brand ? `${data.brand} – ` : ''}${data.name || data.productName}** erkannt!${altHint}`,
+        foodData: data,
+        workedTime: 'KI-Vision Produkt-Scan abgeschlossen',
+        timestamp: 'gerade eben'
+      };
+
+      setSessions(prev => prev.map(s =>
+        s.id === activeSessionId ? { ...s, messages: [...s.messages, assistantMsg] } : s
+      ));
+    } catch (e) {
+      const errorMsg = {
+        role: 'assistant',
+        text: `⚠️ Das Produkt auf dem Foto konnte nicht sicher abgelesen werden (${e.message || 'Unleserlich'}). Bitte fotografiere die Vorderseite mit Produktname oder gib den Namen direkt ein.`,
         timestamp: 'gerade eben'
       };
       setSessions(prev => prev.map(s =>
@@ -886,10 +1002,17 @@ export default function App() {
       setShowSlashMenu(false);
       return;
     }
-    if (lowerCmd === '/scanner') {
+    if (lowerCmd === '/scanner' || lowerCmd === '/scan') {
       setIsInChatCameraOpen(true);
       setInput('');
       setShowSlashMenu(false);
+      return;
+    }
+    if (lowerCmd.startsWith('/scanner ') || lowerCmd.startsWith('/scan ')) {
+      const q = textToSend.trim().replace(/^\/scan(?:ner)?\s+/i, '').trim();
+      setInput('');
+      setShowSlashMenu(false);
+      if (q) handleScanInChat(q);
       return;
     }
     if (lowerCmd === '/meal' || lowerCmd === '/vision') {
@@ -2381,6 +2504,7 @@ export default function App() {
         isOpen={isInChatCameraOpen}
         onClose={() => setIsInChatCameraOpen(false)}
         onDetectedCode={(code) => handleScanInChat(code)}
+        onDetectedPhoto={(img) => handlePhotoScanInChat(img)}
       />
 
       <BarcodeScannerModal

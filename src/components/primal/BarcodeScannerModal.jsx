@@ -41,8 +41,33 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
+  const getSavedCoords = () => {
+    try {
+      const saved = localStorage.getItem('aura_user_coords');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Number.isFinite(Number(parsed?.lat)) && Number.isFinite(Number(parsed?.lon))) {
+          return { lat: Number(parsed.lat), lon: Number(parsed.lon) };
+        }
+      }
+    } catch (e) {}
+    return { lat: 54.5571, lon: 9.4022 };
+  };
+
+  const isValidGs1Barcode = (raw) => {
+    const digits = String(raw || '').trim();
+    if (!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(digits)) return false;
+    let sum = 0;
+    for (let i = 0; i < digits.length - 1; i++) {
+      const num = parseInt(digits[digits.length - 2 - i], 10);
+      sum += (i % 2 === 0) ? num * 3 : num;
+    }
+    const expectedCheck = (10 - (sum % 10)) % 10;
+    return expectedCheck === parseInt(digits[digits.length - 1], 10);
+  };
+
   const handleScanOrSubmit = async (codeToSearch) => {
-    const code = codeToSearch || barcodeInput;
+    const code = (codeToSearch || barcodeInput || '').trim();
     if (!code) return;
 
     setIsLoading(true);
@@ -51,14 +76,56 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
     setIsAddedToast(false);
 
     try {
-      const res = await fetch(`${API_BASE}/api/barcode?code=${encodeURIComponent(code)}`);
-      if (!res.ok) {
-        throw new Error('Produkt konnte nicht gefunden werden oder Barcode ist ungültig.');
+      const coords = getSavedCoords();
+      const res = await fetch(`${API_BASE}/api/barcode?code=${encodeURIComponent(code)}&lat=${coords.lat}&lon=${coords.lon}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.error) {
+        throw new Error(data?.message || 'Produkt konnte nicht gefunden werden. Tipp: Gib Marke + Produktname ein (z.B. Alnatura Ziegenjoghurt) oder nutze den Foto-Scan.');
       }
-      const data = await res.json();
       setProductData(data);
 
       // Initialize default portion
+      const profile = getBiochemicalProfile(data);
+      const defaultPortion = profile.smartPortions?.[0] || { label: '100g Standard', grams: 100 };
+      setActivePortionObj(defaultPortion);
+      setPortionMultiplier(1);
+      setCurrentGrams(defaultPortion.grams);
+      setActiveTab('nutrition');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handlePhotoUploadScan = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setIsLoading(true);
+    setError(null);
+    setProductData(null);
+    stopCamera();
+    setScanMode('text');
+
+    try {
+      const imageBase64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const coords = getSavedCoords();
+      const res = await fetch(`${API_BASE}/api/barcode`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64, lat: coords.lat, lon: coords.lon })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.error) {
+        throw new Error(data?.message || 'Produkt auf dem Foto konnte nicht erkannt werden.');
+      }
+      setProductData(data);
       const profile = getBiochemicalProfile(data);
       const defaultPortion = profile.smartPortions?.[0] || { label: '100g Standard', grams: 100 };
       setActivePortionObj(defaultPortion);
@@ -89,45 +156,30 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
   // Consecutive read stabilization state
   const scanBufferRef = useRef({ lastCode: null, count: 0 });
 
-  // Safe Camera Lifecycle (Loads dynamically only in browser when user clicks Camera tab)
+  // Safe Camera Lifecycle (No double getUserMedia hardware lock!)
   useEffect(() => {
     let html5QrCode = null;
+    let cancelled = false;
 
     if (scanMode === 'camera' && isOpen && typeof window !== 'undefined') {
       const startScanner = async () => {
         try {
           scanBufferRef.current = { lastCode: null, count: 0 };
 
-          // Explicitly prompt user media first to trigger WebView / Browser permission popup reliably
-          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-            try {
-              const stream = await navigator.mediaDevices.getUserMedia({ 
-                video: { 
-                  facingMode: 'environment',
-                  width: { ideal: 1280 },
-                  height: { ideal: 720 }
-                } 
-              });
-              stream.getTracks().forEach(track => track.stop());
-            } catch(permErr) {
-              console.warn("User media prompt rejected:", permErr);
-            }
-          }
-
           const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
+          if (cancelled) return;
           const element = document.getElementById("aura-barcode-reader");
           if (!element) return;
 
-          // Focus exclusively on retail linear 1D barcodes for ultra-high optical accuracy
           html5QrCode = new Html5Qrcode("aura-barcode-reader", {
             formatsToSupport: [
               Html5QrcodeSupportedFormats.EAN_13,
               Html5QrcodeSupportedFormats.EAN_8,
               Html5QrcodeSupportedFormats.UPC_A,
               Html5QrcodeSupportedFormats.UPC_E,
-              Html5QrcodeSupportedFormats.CODE_128,
-              Html5QrcodeSupportedFormats.QR_CODE
+              Html5QrcodeSupportedFormats.CODE_128
             ],
+            useBarCodeDetectorIfSupported: true,
             verbose: false
           });
           scannerRef.current = html5QrCode;
@@ -138,23 +190,25 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
             { facingMode: "environment" },
             {
               fps: 20,
-              qrbox: { width: 280, height: 150 },
+              qrbox: (vw, vh) => ({
+                width: Math.min(320, Math.floor(vw * 0.85)),
+                height: Math.min(160, Math.floor(vh * 0.5))
+              }),
               aspectRatio: 1.777778
             },
             (decodedText) => {
-              // Debounce & Stabilization: Requires 2 identical consecutive frames to prevent single-frame noise glitches
-              if (scanBufferRef.current.lastCode === decodedText) {
+              const cleaned = String(decodedText || '').trim();
+              if (/^\d+$/.test(cleaned) && !isValidGs1Barcode(cleaned)) return;
+
+              if (scanBufferRef.current.lastCode === cleaned) {
                 scanBufferRef.current.count += 1;
               } else {
-                scanBufferRef.current = { lastCode: decodedText, count: 1 };
+                scanBufferRef.current = { lastCode: cleaned, count: 1 };
                 return;
               }
 
               if (scanBufferRef.current.count < 2) return;
 
-              console.log("Verified barcode scanned by camera:", decodedText);
-
-              // Haptic feedback & Audio feedback
               try {
                 if (navigator.vibrate) navigator.vibrate([40, 30, 40]);
                 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -171,8 +225,8 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
                 osc.stop(audioCtx.currentTime + 0.1);
               } catch(e) {}
 
-              setBarcodeInput(decodedText);
-              handleScanOrSubmit(decodedText);
+              setBarcodeInput(cleaned);
+              handleScanOrSubmit(cleaned);
               stopCamera();
               setScanMode('text');
             },
@@ -180,14 +234,15 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
           );
         } catch (err) {
           console.warn("Camera start failed:", err);
-          setCameraError("Kamera-Zugriff konnte nicht geladen werden oder Berechtigung fehlt.");
+          setCameraError("Kamera nicht verfügbar oder blockiert — nutze rechts daneben 'Foto-Scan' oder gib den Produktnamen ein.");
           setIsCameraActive(false);
         }
       };
 
-      const timer = setTimeout(startScanner, 300);
+      const timer = setTimeout(startScanner, 180);
 
       return () => {
+        cancelled = true;
         clearTimeout(timer);
         if (html5QrCode && html5QrCode.isScanning) {
           html5QrCode.stop().then(() => html5QrCode.clear()).catch(() => {});
@@ -257,7 +312,7 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
         </div>
 
         {/* Mode Selector */}
-        <div className="px-6 py-2.5 border-b border-zinc-800/60 bg-zinc-900/40 flex items-center gap-2">
+        <div className="px-6 py-2.5 border-b border-zinc-800/60 bg-zinc-900/40 flex flex-wrap items-center gap-2">
           <button
             onClick={() => { stopCamera(); setScanMode('text'); }}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
@@ -266,7 +321,7 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800/50'
             }`}
           >
-            <Type size={14} /> Barcode als Text / Zahl
+            <Type size={14} /> Barcode / Produktname
           </button>
           <button
             onClick={() => setScanMode('camera')}
@@ -278,6 +333,16 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
           >
             <Camera size={14} /> Live Kamera-Scan
           </button>
+          <label className="px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer transition-all">
+            <Camera size={14} /> 📸 Foto-Scan (Etikett & Barcode)
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePhotoUploadScan}
+              className="hidden"
+            />
+          </label>
         </div>
 
         {/* Input Bar or Camera Viewfinder */}
@@ -285,9 +350,9 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
           <div className="p-4 border-b border-zinc-800/50 bg-black flex flex-col items-center justify-center">
             <div id="aura-barcode-reader" className="w-full max-w-sm rounded-2xl overflow-hidden border border-amber-500/50 shadow-lg" />
             {cameraError && (
-              <p className="text-xs text-rose-400 mt-2">{cameraError}</p>
+              <p className="text-xs text-rose-400 mt-2 text-center max-w-sm">{cameraError}</p>
             )}
-            <p className="text-[11px] text-zinc-400 mt-2">Halte den Produkt-Barcode mittig vor deine Kamera</p>
+            <p className="text-[11px] text-zinc-400 mt-2">Halte den Produkt-Barcode ruhig vor deine Kamera oder nutze oben „📸 Foto-Scan“</p>
           </div>
         ) : (
           <div className="p-6 border-b border-zinc-800/50 bg-zinc-900/30">
@@ -295,11 +360,11 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
               <div className="relative flex-1">
                 <input
                   type="text"
-                  placeholder="Barcode eingeben (z.B. 4047247956277)..."
+                  placeholder="Barcode ODER Produktname (z.B. Alnatura Ziegenjoghurt)..."
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleScanOrSubmit()}
-                  className="w-full bg-zinc-900/90 border border-zinc-700/60 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/70 focus:ring-1 focus:ring-amber-500/50 transition-all font-mono"
+                  className="w-full bg-zinc-900/90 border border-zinc-700/60 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/70 focus:ring-1 focus:ring-amber-500/50 transition-all"
                 />
                 {barcodeInput && (
                   <button
@@ -813,29 +878,61 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
               {activeTab === 'alternatives' && (
                 <div className="space-y-4">
                   <p className="text-xs text-zinc-400">
-                    Statt dieses Produkts empfiehlt die Aura Engine folgende gesunde Alternativen aus Bio-Läden und Supermärkten:
+                    💰 <strong className="text-emerald-300">Günstigere & saubere Alternativen</strong> aus Supermärkten und Bio-Märkten in deiner direkten Umgebung:
                   </p>
                   <div className="grid gap-3">
-                    {productData.science?.cleanAlternatives?.map((alt, idx) => (
-                      <div key={idx} className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex flex-col justify-between gap-3">
+                    {(productData.cheaperAlternatives || productData.science?.cleanAlternatives || []).map((alt, idx) => (
+                      <div key={idx} className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex flex-col justify-between gap-3">
                         <div>
-                          <h5 className="font-bold text-white text-sm flex items-center gap-2">
-                            <ShieldCheck size={16} className="text-emerald-400" /> {alt.name}
-                          </h5>
-                          <p className="text-xs text-emerald-300/80 mt-1">{alt.whyBetter}</p>
+                          <div className="flex items-start justify-between gap-2">
+                            <h5 className="font-bold text-white text-sm flex items-center gap-2">
+                              <ShieldCheck size={16} className="text-emerald-400 shrink-0" />
+                              <span>{alt.name}</span>
+                            </h5>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {alt.savingsBadge && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                                  {alt.savingsBadge}
+                                </span>
+                              )}
+                              {alt.estimatedPrice && (
+                                <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono text-xs font-extrabold">
+                                  {alt.estimatedPrice}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-xs text-emerald-200/85 mt-1.5 leading-relaxed">{alt.whyBetter}</p>
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-emerald-500/10 text-xs">
-                          <span className="text-zinc-400 flex items-center gap-1">
-                            <MapPin size={12} className="text-amber-400" /> {alt.whereToBuy}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-500/15 text-xs">
+                          <span className="text-zinc-300 flex items-center gap-1.5">
+                            <MapPin size={13} className="text-amber-400 shrink-0" />
+                            <span>
+                              {alt.storeName || alt.whereToBuy}
+                              {alt.distanceKm !== null && alt.distanceKm !== undefined ? ` • ${alt.distanceKm} km entfernt` : ''}
+                              {alt.address ? ` (${alt.address})` : ''}
+                            </span>
                           </span>
-                          {onOpenMapWithStore && (
-                            <button 
-                              onClick={() => onOpenMapWithStore(alt.whereToBuy)}
-                              className="text-amber-400 hover:text-amber-300 flex items-center gap-1 font-semibold"
-                            >
-                              Auf Karte finden <ChevronRight size={14} />
-                            </button>
-                          )}
+                          <div className="flex items-center gap-3">
+                            {alt.mapsUrl && (
+                              <a
+                                href={alt.mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-emerald-400 hover:text-emerald-300 flex items-center gap-1 font-bold"
+                              >
+                                Google Maps <ExternalLink size={12} />
+                              </a>
+                            )}
+                            {onOpenMapWithStore && (
+                              <button 
+                                onClick={() => onOpenMapWithStore(alt.storeName || alt.whereToBuy)}
+                                className="text-amber-400 hover:text-amber-300 flex items-center gap-1 font-semibold"
+                              >
+                                In Karte öffnen <ChevronRight size={14} />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))}

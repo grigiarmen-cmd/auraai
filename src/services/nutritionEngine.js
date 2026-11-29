@@ -4,22 +4,25 @@
 const https = require('https');
 const { SEED_OILS, EMULSIFIERS_ADDITIVES, VERIFIED_FARMS } = require('./nutritionKnowledge');
 
-// Fetch product by barcode from OpenFoodFacts
+// Fetch product by barcode from OpenFoodFacts (DE + World, requires non-empty product name)
 async function fetchOpenFoodFacts(barcode) {
-  return new Promise((resolve) => {
-    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json`;
-    
-    const req = https.get(url, { 
-      timeout: 5000,
-      headers: { 'User-Agent': 'AuraAI-NutritionApp/1.0 (contact@aura-ai.internal)' } 
+  const cleanCode = String(barcode || '').trim();
+  if (!cleanCode) return null;
+
+  const queryHost = (host) => new Promise((resolve) => {
+    const url = `https://${host}/api/v2/product/${encodeURIComponent(cleanCode)}.json`;
+    const req = https.get(url, {
+      timeout: 4500,
+      headers: { 'User-Agent': 'AuraAI-NutritionApp/2.0 (contact@aura-ai.app)' }
     }, (res) => {
       let data = '';
-      res.on('data', chunk => data += chunk);
+      res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
         try {
           const json = JSON.parse(data);
-          if (json.status === 1 && json.product) {
-            resolve(json.product);
+          const p = json.product;
+          if (json.status === 1 && p && (p.product_name_de || p.product_name || p.generic_name_de)) {
+            resolve(p);
           } else {
             resolve(null);
           }
@@ -29,15 +32,13 @@ async function fetchOpenFoodFacts(barcode) {
       });
     });
 
-    req.on('error', (err) => {
-      console.error("OpenFoodFacts HTTPS error:", err.message);
-      resolve(null);
-    });
-    req.on('timeout', () => {
-      req.destroy();
-      resolve(null);
-    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
   });
+
+  const deProduct = await queryHost('de.openfoodfacts.org');
+  if (deProduct) return deProduct;
+  return await queryHost('world.openfoodfacts.org');
 }
 
 // Haversine distance in km
@@ -55,71 +56,108 @@ function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   return Math.round(R * c * 10) / 10;
 }
 
-// Query OpenStreetMap Overpass API for nearby organic stores, farm shops, milk vending machines & supermarkets
+// Regional supermarket fallback around Schleswig-Flensburg / Jübek if Overpass API rate-limits
+const REGIONAL_SUPERMARKETS_FALLBACK = [
+  { id: 'reg-edeka-juebek', name: 'EDEKA Handelsgesellschaft / Markt Jübek', type: 'supermarket', category: 'supermarket', lat: 54.5565, lon: 9.4068, address: 'Große Str., 24855 Jübek' },
+  { id: 'reg-netto-juebek', name: 'Netto Marken-Discount Jübek', type: 'supermarket', category: 'supermarket', lat: 54.5582, lon: 9.4095, address: '24855 Jübek' },
+  { id: 'reg-lidl-tarp', name: 'Lidl Tarp', type: 'supermarket', category: 'supermarket', lat: 54.6642, lon: 9.4018, address: '24963 Tarp' },
+  { id: 'reg-aldi-tarp', name: 'ALDI Nord Tarp', type: 'supermarket', category: 'supermarket', lat: 54.6655, lon: 9.4041, address: '24963 Tarp' },
+  { id: 'reg-kaufland-schleswig', name: 'Kaufland Schleswig', type: 'supermarket', category: 'supermarket', lat: 54.5252, lon: 9.5468, address: '24837 Schleswig' },
+  { id: 'reg-rewe-schleswig', name: 'REWE Schleswig', type: 'supermarket', category: 'supermarket', lat: 54.5218, lon: 9.5580, address: '24837 Schleswig' },
+  { id: 'reg-biomarkt-schleswig', name: 'Denns BioMarkt / Naturkost Schleswig', type: 'bio_market', category: 'bio_market', lat: 54.5190, lon: 9.5630, address: '24837 Schleswig' }
+];
+
+// Query OpenStreetMap Overpass API (including `way` building polygons!) for nearby organic stores, farm shops & supermarkets
 function queryNearbyStores(lat, lon, radius = 15000) {
+  const buildFallback = () => {
+    const within = REGIONAL_SUPERMARKETS_FALLBACK
+      .map(s => ({
+        ...s,
+        distanceKm: calculateDistanceKm(lat, lon, s.lat, s.lon),
+        products: s.type === 'bio_market'
+          ? ['Bio-Vollsortiment', 'Weideprodukte', 'Ziegen- & Schafsmilch']
+          : ['Günstige Bio-Eigenmarken', 'Weidebutter', 'Bio-Eier & Milchprodukte'],
+        verified: s.type === 'bio_market'
+      }))
+      .filter(s => s.distanceKm <= 35)
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+    return within;
+  };
+
   return new Promise((resolve) => {
     const safeRadius = Math.min(Math.max(Number(radius) || 15000, 1000), 30000);
-    const overpassQuery = `[out:json][timeout:6];(node["shop"~"organic|farm|health_food|supermarket"](around:${safeRadius},${lat},${lon});node["amenity"="vending_machine"]["vending"="milk"](around:${safeRadius},${lat},${lon}););out body 25;`;
+    const overpassQuery = `[out:json][timeout:7];(nwr["shop"~"supermarket|organic|farm|health_food"](around:${safeRadius},${lat},${lon});nwr["amenity"="vending_machine"]["vending"="milk"](around:${safeRadius},${lat},${lon}););out center 40;`;
     const postData = `data=${encodeURIComponent(overpassQuery)}`;
 
     const req = https.request({
       hostname: 'overpass-api.de',
       path: '/api/interpreter',
       method: 'POST',
-      timeout: 6500,
+      timeout: 7500,
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         'Content-Length': Buffer.byteLength(postData),
-        'User-Agent': 'AuraAI-Locator/1.0'
+        'User-Agent': 'AuraAI-Locator/2.0'
       }
     }, (res) => {
-      if (res.statusCode !== 200) return resolve([]);
+      if (res.statusCode !== 200) return resolve(buildFallback());
       let body = '';
       res.on('data', chunk => { body += chunk; });
       res.on('end', () => {
         try {
           const json = JSON.parse(body);
           const elements = Array.isArray(json.elements) ? json.elements : [];
-          const mapped = elements
-            .filter(el => el.tags && (el.tags.name || el.tags.vending === 'milk'))
-            .map((el, idx) => {
-              const tags = el.tags || {};
-              const shop = tags.shop || '';
-              const isMilk = tags.vending === 'milk';
-              const isOrganic = shop === 'organic' || shop === 'health_food' || /bio|denns|alnatura|reformhaus|demeter|bioladen/i.test(tags.name || '');
-              const isFarm = shop === 'farm' || isMilk;
-              const street = [tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' ');
-              const city = [tags['addr:postcode'], tags['addr:city']].filter(Boolean).join(' ');
-              const address = [street, city].filter(Boolean).join(', ') || 'In deiner Umgebung';
+          const seen = new Set();
+          const mapped = [];
 
-              return {
-                id: `osm_${el.id || idx}`,
-                name: tags.name || (isMilk ? 'Milchtankstelle / Rohmilchautomat' : 'Lebensmittelmarkt'),
-                type: isFarm ? 'farm' : (isOrganic ? 'bio_market' : 'supermarket'),
-                category: isMilk || isFarm ? 'raw_milk' : (isOrganic ? 'bio_market' : 'supermarket'),
-                lat: el.lat,
-                lon: el.lon,
-                distanceKm: calculateDistanceKm(lat, lon, el.lat, el.lon),
-                address,
-                products: isFarm
-                  ? ['Hofladen / Direktvermarktung', 'Regionale Erzeugnisse']
-                  : isOrganic
-                    ? ['Bio-Vollsortiment', 'Weideprodukte', 'Rohmilchkäse']
-                    : ['Bio-Eigenmarke', 'Weidebutter', 'Eier aus Freiland/Bio'],
-                verified: isFarm || isOrganic
-              };
-            })
-            .sort((a, b) => a.distanceKm - b.distanceKm)
-            .slice(0, 20);
-          resolve(mapped);
+          for (let idx = 0; idx < elements.length; idx++) {
+            const el = elements[idx];
+            const tags = el.tags || {};
+            if (!tags.name && tags.vending !== 'milk') continue;
+            const elLat = el.lat ?? el.center?.lat;
+            const elLon = el.lon ?? el.center?.lon;
+            if (typeof elLat !== 'number' || typeof elLon !== 'number') continue;
+
+            const shop = tags.shop || '';
+            const isMilk = tags.vending === 'milk';
+            const isOrganic = shop === 'organic' || shop === 'health_food' || /bio|denns|alnatura|reformhaus|demeter|bioladen/i.test(tags.name || '');
+            const isFarm = shop === 'farm' || isMilk;
+            const street = [tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' ');
+            const city = [tags['addr:postcode'], tags['addr:city']].filter(Boolean).join(' ');
+            const address = [street, city].filter(Boolean).join(', ') || 'In deiner Umgebung';
+            const name = tags.name || (isMilk ? 'Milchtankstelle / Rohmilchautomat' : 'Lebensmittelmarkt');
+            const dedupKey = `${name.toLowerCase()}|${city.toLowerCase()}|${Math.round(elLat * 100)}`;
+            if (seen.has(dedupKey)) continue;
+            seen.add(dedupKey);
+
+            mapped.push({
+              id: `osm_${el.id || idx}`,
+              name,
+              type: isFarm ? 'farm' : (isOrganic ? 'bio_market' : 'supermarket'),
+              category: isMilk || isFarm ? 'raw_milk' : (isOrganic ? 'bio_market' : 'supermarket'),
+              lat: elLat,
+              lon: elLon,
+              distanceKm: calculateDistanceKm(lat, lon, elLat, elLon),
+              address,
+              products: isFarm
+                ? ['Hofladen / Direktvermarktung', 'Regionale Erzeugnisse']
+                : isOrganic
+                  ? ['Bio-Vollsortiment', 'Weideprodukte', 'Rohmilchkäse']
+                  : ['Günstige Bio-Eigenmarken', 'Weidebutter', 'Eier aus Freiland/Bio'],
+              verified: isFarm || isOrganic
+            });
+          }
+
+          mapped.sort((a, b) => a.distanceKm - b.distanceKm);
+          resolve(mapped.length > 0 ? mapped.slice(0, 24) : buildFallback());
         } catch (e) {
-          resolve([]);
+          resolve(buildFallback());
         }
       });
     });
 
-    req.on('error', () => resolve([]));
-    req.on('timeout', () => { req.destroy(); resolve([]); });
+    req.on('error', () => resolve(buildFallback()));
+    req.on('timeout', () => { req.destroy(); resolve(buildFallback()); });
     req.write(postData);
     req.end();
   });
