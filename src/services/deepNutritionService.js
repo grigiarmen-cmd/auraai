@@ -69,8 +69,31 @@ export function getBiochemicalProfile(item) {
 
   const isEggItem = /(?:^|[\s,()/-])(ei|eier|hühnerei|freilandeier|bio-eier|rührei|spiegelei|eigelb|eiklar|egg|eggs)(?:$|[\s,()/-])/i.test(name);
 
-  // 1. Eier
-  if (isEggItem) {
+  // 1. Innereien / Leber (Nährstoff-Königsklasse)
+  if (/leber|rinderleber|kalbsleber|hühnerleber|leberwurst|organ|herz|niere/i.test(name)) {
+    cholesterol = 350;
+    saturatedFat = Math.round((baseFat * 0.4) * 10) / 10;
+    sugar = 0;
+    waterContent = 68;
+    vitA = 5400;
+    vitD = 1.8;
+    vitB2 = 2.8;
+    vitB6 = 0.95;
+    vitB12 = 65.0;
+    folat = 260;
+    cholin = 330;
+    zink = 5.2;
+    eisen = 6.5;
+    isHemeIron = true;
+    kupfer = 9.8;
+    selen = 39;
+    kalium = 310;
+    phosphor = 385;
+    cellPower = 'Höchste natürliche Retinol-, B12-, Cholin- & Kupferdichte für Mitochondrien-Atmungskette und Blutbildung.';
+    bioScore = 99;
+  }
+  // 2. Eier
+  else if (isEggItem) {
     cholesterol = 370;
     saturatedFat = Math.round((baseFat * 0.3) * 10) / 10;
     sugar = 0.5;
@@ -80,6 +103,7 @@ export function getBiochemicalProfile(item) {
     vitE = 2.0;
     vitB12 = 2.1;
     vitB2 = 0.42;
+    folat = 47;
     cholin = 250;
     zink = 1.4;
     eisen = 1.8;
@@ -91,16 +115,18 @@ export function getBiochemicalProfile(item) {
     cellPower = 'Maximale biologische Wertigkeit (100). Reich an Cholin für Fokus, Membranfluidität & Neurotransmitter.';
     bioScore = 96;
   }
-  // 2. Rindfleisch, Steaks, Hackfleisch
-  else if (name.includes('steak') || name.includes('rind') || name.includes('beef') || name.includes('hack')) {
+  // 3. Rindfleisch, Lamm, Wild, Steaks, Hackfleisch
+  else if (/steak|rind|beef|hack|entrecote|ribeye|tatar|lamm|hirsch|reh|wild/i.test(name)) {
     cholesterol = 75;
     saturatedFat = Math.round((baseFat * 0.45) * 10) / 10;
     sugar = 0;
     waterContent = 62;
     vitA = 12;
     vitD = 0.5;
-    vitB12 = 5.2;
+    vitB1 = 0.09;
+    vitB2 = 0.22;
     vitB6 = 0.45;
+    vitB12 = 5.2;
     cholin = 110;
     zink = 7.5;
     eisen = 3.6;
@@ -109,71 +135,242 @@ export function getBiochemicalProfile(item) {
     kalium = 340;
     phosphor = 220;
     selen = 26;
+    kupfer = 0.14;
     cellPower = 'Hoch bioverfügbares Häm-Eisen + Zink für Testosteron, Hämoglobin-Synthese und Muskelprotein-Aufbau.';
     bioScore = 94;
   }
-  // 3. Fisch (Lachs, Thunfisch, Forelle)
-  else if (name.includes('lachs') || name.includes('salmon') || name.includes('fisch') || name.includes('thunfisch')) {
-    cholesterol = 60;
+  // 4. Geflügel (Hähnchen, Pute, Ente)
+  else if (/hähnchen|haehnchen|huhn|hühnchen|pute|putenbrust|geflügel|chicken|turkey|ente/i.test(name)) {
+    cholesterol = 78;
+    saturatedFat = Math.round((baseFat * 0.3) * 10) / 10;
+    sugar = 0;
+    waterContent = 69;
+    vitB1 = 0.08;
+    vitB2 = 0.16;
+    vitB6 = 0.62;
+    vitB12 = 0.45;
+    cholin = 85;
+    magnesium = 29;
+    zink = 1.6;
+    eisen = 1.0;
+    isHemeIron = true;
+    kalium = 330;
+    phosphor = 225;
+    selen = 24;
+    cellPower = 'Hoher Anteil an L-Carnosin, Vitamin B6 und Selen für Muskelstoffwechsel und Schilddrüsenkonversion.';
+    bioScore = 90;
+  }
+  // 5. Schwein, Schinken, Speck
+  else if (/schwein|schinken|prosciutto|speck|bacon|kassler/i.test(name)) {
+    cholesterol = 72;
+    saturatedFat = Math.round((baseFat * 0.38) * 10) / 10;
+    sugar = 0;
+    waterContent = 60;
+    vitB1 = 0.75; // Schwein ist extrem reich an Thiamin (B1)!
+    vitB2 = 0.24;
+    vitB6 = 0.42;
+    vitB12 = 0.9;
+    cholin = 95;
+    zink = 2.8;
+    eisen = 1.4;
+    isHemeIron = true;
+    kalium = 350;
+    phosphor = 215;
+    selen = 32;
+    chlorid = 650;
+    cellPower = 'Herausragende Vitamin-B1-(Thiamin)-Quelle für den mitochondrialen Pyruvat-Dehydrogenase-Komplex.';
+    bioScore = 82;
+  }
+  // 6. Fisch & Meeresfrüchte (Lachs, Thunfisch, Forelle, Garnelen, Kabeljau)
+  else if (/lachs|salmon|fisch|thunfisch|forelle|makrele|hering|sardine|kabeljau|seelachs|garnelen|shrimp|kaviar/i.test(name)) {
+    cholesterol = 65;
     saturatedFat = Math.round((baseFat * 0.2) * 10) / 10;
     sugar = 0;
     waterContent = 68;
-    vitD = 16.0; // Hohes D3
-    vitB12 = 4.0;
+    vitA = 50;
+    vitD = /lachs|makrele|hering|sardine|forelle/i.test(name) ? 16.0 : 4.5;
+    vitB6 = 0.65;
+    vitB12 = 4.5;
     vitE = 2.5;
+    cholin = 95;
     kalium = 420;
-    magnesium = 32;
-    zink = 1.1;
-    eisen = 1.0;
+    magnesium = 34;
+    zink = 1.2;
+    eisen = 1.1;
     isHemeIron = true;
-    selen = 40;
-    cellPower = 'Essentielle Omega-3 Fettsäuren (EPA & DHA) für zelluläre Membranflexibilität und Entzündungshemmung.';
+    phosphor = 250;
+    selen = 44;
+    kupfer = 0.12;
+    cellPower = 'Essentielle marine Omega-3-Fettsäuren (EPA & DHA) + Selen & Vitamin D3 für Zellmembranen und Entzündungshemmung.';
     bioScore = 95;
   }
-  // 4. Früchte (Mango, Apfel, Beeren, Banane)
-  else if (name.includes('mango') || name.includes('apfel') || name.includes('beere') || name.includes('banane') || name.includes('obst') || name.includes('frucht')) {
+  // 7. Zitrusfrüchte, Beeren, Mango, Kiwi & Säfte
+  else if (/mango|apfel|birne|beere|blaubeere|erdbeere|himbeere|banane|obst|frucht|orange|zitrone|mandarine|kiwi|ananas|melone|traube|dattel|feige|orangensaft/i.test(name)) {
     cholesterol = 0;
     saturatedFat = 0.1;
-    sugar = Math.round(baseCarbs * 0.75 * 10) / 10;
-    waterContent = 84;
-    vitC = name.includes('mango') ? 36 : (name.includes('beere') ? 45 : 12);
-    vitA = name.includes('mango') ? 180 : 8;
-    folat = 25;
-    kalium = 240;
-    magnesium = 14;
+    sugar = Math.round(baseCarbs * 0.78 * 10) / 10;
+    waterContent = /dattel|feige|rosine/i.test(name) ? 22 : 85;
+    vitC = /kiwi/i.test(name) ? 90 : (/orange|zitrone|mandarine|beere|erdbeere/i.test(name) ? 52 : (/mango|ananas/i.test(name) ? 36 : 12));
+    vitA = /mango|aprikose/i.test(name) ? 180 : 12;
+    vitE = 0.9;
+    vitB6 = /banane/i.test(name) ? 0.37 : 0.08;
+    folat = /orange|beere|mango/i.test(name) ? 34 : 14;
+    kalium = /banane|dattel/i.test(name) ? 380 : 210;
+    magnesium = /banane|dattel/i.test(name) ? 30 : 14;
+    kalzium = 22;
     zink = 0.2;
-    eisen = 0.3;
-    cellPower = 'Zelluläres Strukturwasser & Polyphenole zum Schutz der Mitochondrien vor oxidativem Stress.';
-    bioScore = 88;
-  }
-  // 5. Milch & Weideprodukte (Butter, Rohmilch, Käse, Joghurt)
-  else if (name.includes('milch') || name.includes('butter') || name.includes('käse') || name.includes('quark') || name.includes('joghurt')) {
-    cholesterol = name.includes('butter') ? 240 : 45;
-    saturatedFat = Math.round((baseFat * 0.65) * 10) / 10;
-    sugar = baseCarbs;
-    waterContent = name.includes('butter') ? 16 : 85;
-    vitA = name.includes('butter') ? 680 : 40;
-    vitD = 1.2;
-    kalzium = name.includes('käse') ? 800 : (name.includes('quark') ? 120 : 130);
-    magnesium = 12;
-    zink = 1.5;
-    vitB12 = 0.8;
-    cellPower = 'Perfekt resorbierbares Calcium mit Kofaktoren für Knochenstoffwechsel und Muskelkontraktion.';
+    eisen = /dattel/i.test(name) ? 1.0 : 0.3;
+    kupfer = 0.09;
+    cellPower = 'Zelluläres Strukturwasser, Kalium & Vitamin C zum Schutz der Mitochondrien vor oxidativem Stress.';
     bioScore = 90;
   }
-  // 6. Getreide & Fast Food / Industriell
-  else if (name.includes('pizza') || name.includes('döner') || name.includes('burger') || name.includes('toast') || name.includes('brot') || name.includes('nudeln') || name.includes('chips')) {
-    cholesterol = 35;
+  // 8. Gemüse, Grüngemüse, Avocado & Olivenöl
+  else if (/brokkoli|spinat|salat|gurke|tomate|paprika|karotte|möhre|gemüse|zucchini|pilz|champignon|zwiebel|knoblauch|avocado|oliven/i.test(name)) {
+    cholesterol = 0;
+    saturatedFat = Math.round((baseFat * 0.15) * 10) / 10;
+    sugar = Math.round(baseCarbs * 0.35 * 10) / 10;
+    waterContent = /avocado/i.test(name) ? 73 : 90;
+    vitA = /karotte|möhre|spinat/i.test(name) ? 750 : 65;
+    vitC = /paprika|brokkoli/i.test(name) ? 110 : (/spinat|tomate/i.test(name) ? 28 : 15);
+    vitE = /avocado|oliven|spinat/i.test(name) ? 2.4 : 0.6;
+    folat = /spinat|brokkoli|avocado/i.test(name) ? 110 : 35;
+    vitB6 = /avocado/i.test(name) ? 0.26 : 0.14;
+    kalium = /avocado|spinat|brokkoli|tomate/i.test(name) ? 480 : 260;
+    magnesium = /spinat|avocado/i.test(name) ? 58 : 22;
+    kalzium = /brokkoli|spinat/i.test(name) ? 75 : 28;
+    eisen = /spinat/i.test(name) ? 2.7 : 0.8;
+    zink = 0.6;
+    kupfer = /avocado|pilz/i.test(name) ? 0.22 : 0.08;
+    cellPower = 'Reich an Kalium, Magnesium, Folat und sekundären Pflanzenstoffen für Gefäßendothel und Säure-Basen-Balance.';
+    bioScore = 89;
+  }
+  // 9. Milch & Weideprodukte (Butter, Ghee, Rohmilch, Käse, Quark, Joghurt, Ziegenjoghurt)
+  else if (/milch|butter|ghee|käse|kaese|gouda|parmesan|mozzarella|feta|quark|joghurt|skyr|kefir|sahne/i.test(name)) {
+    const isButterOrGhee = /butter|ghee|butterschmalz/i.test(name);
+    const isHardCheese = /käse|kaese|gouda|parmesan|emmentaler|cheddar|pecorino|feta/i.test(name);
+    const isGoatOrSheep = /ziege|schaf|goat|sheep/i.test(name);
+    cholesterol = isButterOrGhee ? 240 : (isHardCheese ? 95 : 18);
+    saturatedFat = Math.round((baseFat * 0.65) * 10) / 10;
+    sugar = isHardCheese || isButterOrGhee ? Math.min(baseCarbs, 0.8) : baseCarbs;
+    waterContent = isButterOrGhee ? 16 : (isHardCheese ? 38 : 85);
+    vitA = isButterOrGhee ? 680 : (isHardCheese ? 290 : (isGoatOrSheep ? 68 : 45));
+    vitD = isButterOrGhee ? 1.8 : 0.8;
+    vitE = isButterOrGhee ? 2.3 : 0.2;
+    vitB2 = isHardCheese ? 0.42 : 0.24;
+    vitB12 = isHardCheese ? 1.8 : 0.7;
+    cholin = isHardCheese ? 28 : 16;
+    kalzium = isHardCheese ? 780 : (isButterOrGhee ? 24 : (isGoatOrSheep ? 145 : 125));
+    phosphor = isHardCheese ? 510 : (isGoatOrSheep ? 115 : 95);
+    magnesium = isHardCheese ? 28 : (isGoatOrSheep ? 16 : 12);
+    kalium = isGoatOrSheep ? 205 : 155;
+    zink = isHardCheese ? 3.6 : 0.8;
+    selen = isHardCheese ? 16 : 4;
+    eisen = 0.2;
+    cellPower = isGoatOrSheep
+      ? 'Leicht verdauliches A2-Kasein, mittelkettige Fettsäuren (C8/C10) und hoch bioverfügbares Kalzium & Phosphor.'
+      : 'Perfekt resorbierbares Kalzium, Vitamin A/K2 und Milchfett-Kofaktoren für Knochenstoffwechsel und Zellmembranen.';
+    bioScore = 91;
+  }
+  // 10. Nüsse, Kerne, Kakao & Dunkle Schokolade
+  else if (/mandel|walnuss|haselnuss|pistazie|cashew|macadamia|erdnuss|nuss|nüsse|kakao|zartbitter|kokos/i.test(name)) {
+    cholesterol = 0;
+    saturatedFat = /kokos|kakao|zartbitter/i.test(name) ? Math.round(baseFat * 0.65 * 10) / 10 : Math.round(baseFat * 0.12 * 10) / 10;
+    sugar = Math.round(baseCarbs * 0.3 * 10) / 10;
+    waterContent = 6;
+    vitE = /mandel|haselnuss/i.test(name) ? 24.0 : 4.5;
+    vitB1 = 0.35;
+    vitB6 = 0.4;
+    folat = 65;
+    magnesium = /kakao|cashew|mandel/i.test(name) ? 270 : 165;
+    zink = 3.2;
+    eisen = 3.8;
+    kalium = 680;
+    kalzium = /mandel/i.test(name) ? 260 : 95;
+    phosphor = 440;
+    kupfer = 1.1;
+    selen = 12;
+    cellPower = 'Hohe Magnesium-, Kupfer- und Vitamin-E-Dichte (Hinweis: Phytinsäure in ungekeimten Nüssen beachten).';
+    bioScore = 80;
+  }
+  // 11. Haferflocken, Kartoffeln, Reis & Beilagen
+  else if (/hafer|haferflocken|porridge|müsli|reis|kartoffel|süßkartoffel|buchweizen|quinoa/i.test(name)) {
+    const isPotato = /kartoffel/i.test(name);
+    cholesterol = 0;
+    saturatedFat = Math.round(baseFat * 0.18 * 10) / 10;
+    sugar = Math.round(baseCarbs * 0.05 * 10) / 10;
+    waterContent = isPotato ? 78 : 12;
+    vitA = /süßkartoffel/i.test(name) ? 960 : 0;
+    vitC = isPotato ? 17 : 0;
+    vitB1 = isPotato ? 0.11 : 0.55;
+    vitB6 = isPotato ? 0.3 : 0.16;
+    folat = 42;
+    magnesium = isPotato ? 23 : 135;
+    zink = isPotato ? 0.35 : 3.6;
+    eisen = isPotato ? 0.8 : 4.2;
+    kalium = isPotato ? 420 : 360;
+    phosphor = isPotato ? 55 : 410;
+    kupfer = 0.35;
+    selen = 9;
+    cellPower = isPotato
+      ? 'Kaliumreiche Stärkequelle ohne Gluten für Muskelglykogen.'
+      : 'Komplexe Kohlenhydrate mit Magnesium & B1 (Einweichen/Fermentieren reduziert Phytinsäure).';
+    bioScore = isPotato ? 84 : 76;
+  }
+  // 12. Honig & Ahornsirup
+  else if (/honig|honey|manuka|ahornsirup/i.test(name)) {
+    cholesterol = 0;
+    saturatedFat = 0;
+    sugar = Math.round(baseCarbs * 0.96 * 10) / 10;
+    waterContent = 17;
+    vitC = 0.5;
+    vitB2 = 0.04;
+    vitB6 = 0.03;
+    kalium = 52;
+    kalzium = 6;
+    magnesium = 3;
+    zink = 0.25;
+    eisen = 0.4;
+    kupfer = 0.04;
+    cellPower = 'Schnelle Leberglykogen-Energie mit aktiven Enzymen (Diastase, Glucose-Oxidase) bei Rohhonig unter 37 °C.';
+    bioScore = 95;
+  }
+  // 13. Getreide, Backwaren, Süßwaren & Fast Food / Industriell
+  else if (/pizza|döner|burger|toast|brot|brötchen|nudeln|pasta|chips|nutella|schokolade|keks|kuchen|pommes|cola|limo|energy/i.test(name)) {
+    cholesterol = /pizza|burger|döner/i.test(name) ? 35 : 5;
     saturatedFat = Math.round((baseFat * 0.4) * 10) / 10;
-    sugar = Math.round((baseCarbs * 0.15) * 10) / 10;
-    waterContent = 45;
-    vitB1 = 0.15;
-    kalium = 180;
-    magnesium = 22;
-    eisen = 1.8;
-    antiNutrients = 'Hoher Anteil an raffiniertem Weizenmehl, Phytinsäure und industriellen Frittier- oder Pflanzenölen.';
-    cellPower = 'Schnelle Glukoseverfügbarkeit mit erhöhtem Insulin-Peak. Belastet die zelluläre Insulinsensitivität.';
-    bioScore = 48;
+    sugar = /nutella|schokolade|keks|kuchen|cola|limo|energy/i.test(name)
+      ? Math.round(baseCarbs * 0.85 * 10) / 10
+      : Math.round((baseCarbs * 0.12) * 10) / 10;
+    waterContent = /cola|limo|energy/i.test(name) ? 89 : 35;
+    vitB1 = 0.12;
+    kalium = 140;
+    magnesium = 18;
+    eisen = 1.2;
+    zink = 0.8;
+    phosphor = 120;
+    chlorid = 580;
+    antiNutrients = 'Hoher Anteil an isolierten Zuckern, raffiniertem Mehl oder industriellen Pflanzen-/Samenölen.';
+    cellPower = 'Schnelle Glukosespitze mit erhöhter Insulinlast und geringer Mikronährstoffdichte.';
+    bioScore = 35;
+  }
+  // 14. Dynamische Makro-basierte Schätzung für alle sonstigen Lebensmittel (damit jedes Essen realistische Mikros hat!)
+  else {
+    saturatedFat = Math.round((baseFat * 0.35) * 10) / 10;
+    sugar = Math.round((baseCarbs * 0.25) * 10) / 10;
+    vitB1 = Math.round((0.04 + baseCarbs * 0.004 + baseProt * 0.005) * 100) / 100;
+    vitB2 = Math.round((0.05 + baseProt * 0.008) * 100) / 100;
+    vitB6 = Math.round((0.06 + baseProt * 0.012) * 100) / 100;
+    vitB12 = baseProt >= 10 ? Math.round(baseProt * 0.08 * 10) / 10 : 0;
+    vitE = Math.round((0.3 + baseFat * 0.08) * 10) / 10;
+    cholin = Math.round(12 + baseProt * 2.5 + baseFat * 1.2);
+    magnesium = Math.round(14 + baseCarbs * 0.6 + baseProt * 0.8);
+    zink = Math.round((0.4 + baseProt * 0.12) * 10) / 10;
+    eisen = Math.round((0.5 + baseProt * 0.08) * 10) / 10;
+    kalium = Math.round(150 + baseProt * 8 + baseCarbs * 3);
+    kalzium = Math.round(30 + baseProt * 2.2);
+    phosphor = Math.round(60 + baseProt * 7.5);
+    selen = Math.round(4 + baseProt * 0.7);
+    kupfer = Math.round((0.06 + baseCarbs * 0.004) * 100) / 100;
   }
 
   // Smart Portions available for this item

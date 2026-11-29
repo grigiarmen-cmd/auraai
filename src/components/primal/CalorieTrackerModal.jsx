@@ -247,11 +247,14 @@ export default function CalorieTrackerModal({
     };
   }, [currentDateKey, isOpen]);
 
-  useEffect(() => {
+  const persistTrackerEntries = (updatedList) => {
+    setDailyEntries(updatedList);
     try {
-      localStorage.setItem(`aura_meals_${currentDateKey}`, JSON.stringify(dailyEntries));
-    } catch(e) {}
-  }, [dailyEntries, currentDateKey]);
+      localStorage.setItem(`aura_meals_${currentDateKey}`, JSON.stringify(updatedList));
+      window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new CustomEvent('aura_meals_updated', { detail: { dateKey: currentDateKey } }));
+    } catch (e) {}
+  };
 
   if (!isOpen) return null;
 
@@ -315,6 +318,7 @@ export default function CalorieTrackerModal({
     const newEntry = {
       id: 'entry_' + Date.now(),
       name: activeItemForDetail.name,
+      grams: currentGrams,
       category: mealCategory,
       amount: `${portionMultiplier > 1 ? portionMultiplier + 'x ' : ''}${selectedPortionObj?.label || activeUnitLabel} (${currentGrams}g)`,
       calories: scaled.calories,
@@ -328,10 +332,7 @@ export default function CalorieTrackerModal({
     };
 
     const updated = [newEntry, ...dailyEntries];
-    setDailyEntries(updated);
-    try {
-      localStorage.setItem(`aura_meals_${currentDateKey}`, JSON.stringify(updated));
-    } catch(e) {}
+    persistTrackerEntries(updated);
     setActiveItemForDetail(null);
     setActiveProfile(null);
     setSearchQuery('');
@@ -340,10 +341,7 @@ export default function CalorieTrackerModal({
 
   const removeMeal = (id) => {
     const updated = dailyEntries.filter(e => e.id !== id);
-    setDailyEntries(updated);
-    try {
-      localStorage.setItem(`aura_meals_${currentDateKey}`, JSON.stringify(updated));
-    } catch(e) {}
+    persistTrackerEntries(updated);
   };
 
   // Macro Totals
@@ -1705,6 +1703,7 @@ export default function CalorieTrackerModal({
                         if (m.id === editingMeal.id) {
                           return {
                             ...m,
+                            grams: newGram,
                             amount: `${newGram} g`,
                             calories: Math.round(m.calories * ratio),
                             protein: Math.round((m.protein || 0) * ratio * 10) / 10,
@@ -1714,10 +1713,7 @@ export default function CalorieTrackerModal({
                         }
                         return m;
                       });
-                      setDailyEntries(updated);
-                      try {
-                        localStorage.setItem(`aura_meals_${currentDateKey}`, JSON.stringify(updated));
-                      } catch(e) {}
+                      persistTrackerEntries(updated);
                       setEditingMeal(null);
                     }}
                     className="w-full py-3.5 rounded-2xl bg-[#60a5fa] hover:bg-[#93c5fd] text-black font-extrabold text-sm shadow-lg shadow-sky-500/20 active:scale-95 transition-all"
@@ -1734,10 +1730,7 @@ export default function CalorieTrackerModal({
                         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                       };
                       const updated = [copy, ...dailyEntries];
-                      setDailyEntries(updated);
-                      try {
-                        localStorage.setItem(`aura_meals_${currentDateKey}`, JSON.stringify(updated));
-                      } catch(e) {}
+                      persistTrackerEntries(updated);
                       setEditingMeal(null);
                     }}
                     className="w-full py-3 rounded-2xl bg-[#1e4a7a] hover:bg-[#255c99] text-white font-bold text-xs transition-all active:scale-95"
