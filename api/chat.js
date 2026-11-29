@@ -163,19 +163,27 @@ ${formattedHistory}`;
 
     let rawReply = '';
     const requestedModel = model || 'gemini-2.5-flash-lite';
-    const useGroqDirectly = requestedModel.includes('gpt-oss') || requestedModel.includes('llama') || requestedModel.includes('groq');
+    const hasGroqKeys = Array.isArray(groqManager.keys) && groqManager.keys.length > 0;
+    const useGroqDirectly = hasGroqKeys && (requestedModel.includes('gpt-oss') || requestedModel.includes('llama') || requestedModel.includes('groq'));
 
     if (useGroqDirectly && !image) {
-      rawReply = await groqManager.chatCompletion([
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: effectiveUserPrompt }
-      ], requestedModel);
-    } else {
+      try {
+        rawReply = await groqManager.chatCompletion([
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: effectiveUserPrompt }
+        ], requestedModel);
+      } catch (groqDirectErr) {
+        console.warn('Direct Groq call failed, falling back to Gemini pool:', groqDirectErr.message);
+      }
+    }
+
+    if (!rawReply) {
       const keyCount = Math.max(1, (geminiPool.keys || []).length);
       let geminiSuccess = false;
+      let lastGeminiErr = null;
       const { GoogleGenAI } = require('@google/genai');
       const primaryGeminiModel = requestedModel.startsWith('gemini-') ? requestedModel : 'gemini-2.5-flash-lite';
-      const geminiModelsToTry = [primaryGeminiModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter((v, i, a) => a.indexOf(v) === i);
+      const geminiModelsToTry = [primaryGeminiModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'].filter((v, i, a) => a.indexOf(v) === i);
 
       const parts = [{ text: effectiveUserPrompt }];
       if (image && typeof image === 'string') {
@@ -185,41 +193,52 @@ ${formattedHistory}`;
         parts.push({ inlineData: { mimeType, data: cleanBase64 } });
       }
 
-      for (let attempt = 0; attempt < keyCount && !geminiSuccess; attempt++) {
-        const apiKey = geminiPool.getCurrentKey();
-        if (!apiKey) break;
-        const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
-
-        for (const gModel of geminiModelsToTry) {
-          try {
-            const genRes = await ai.models.generateContent({
-              model: gModel,
-              contents: [{ role: 'user', parts }],
-              config: { systemInstruction: systemPrompt }
-            });
-            rawReply = genRes.text || '';
-            if (rawReply) {
-              geminiSuccess = true;
-              break;
-            }
-          } catch (geminiErr) {
-            console.warn(`Gemini key #${attempt + 1} (${gModel}) failed:`, geminiErr.message);
-          }
+      // Up to 2 passes (with brief 700ms backoff if Google has a momentary 503 demand spike)
+      for (let pass = 0; pass < 2 && !geminiSuccess; pass++) {
+        if (pass === 1) {
+          await new Promise(r => setTimeout(r, 700));
         }
+        for (let attempt = 0; attempt < keyCount && !geminiSuccess; attempt++) {
+          const apiKey = geminiPool.getCurrentKey();
+          if (!apiKey) break;
+          const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
 
-        if (!geminiSuccess) {
-          geminiPool.rotateKey();
+          for (const gModel of geminiModelsToTry) {
+            try {
+              const genRes = await ai.models.generateContent({
+                model: gModel,
+                contents: [{ role: 'user', parts }],
+                config: { systemInstruction: systemPrompt }
+              });
+              rawReply = genRes.text || '';
+              if (rawReply) {
+                geminiSuccess = true;
+                break;
+              }
+            } catch (geminiErr) {
+              lastGeminiErr = geminiErr;
+              console.warn(`Gemini pass ${pass + 1} key #${attempt + 1} (${gModel}) failed:`, geminiErr.message);
+            }
+          }
+
+          if (!geminiSuccess) {
+            geminiPool.rotateKey();
+          }
         }
       }
 
       if (!geminiSuccess) {
-        if (image && typeof image === 'string') {
-          rawReply = await groqManager.visionAnalysis(image, `${systemPrompt}\n\nNutzer-Anfrage:\n${effectiveUserPrompt}`);
+        if (hasGroqKeys) {
+          if (image && typeof image === 'string') {
+            rawReply = await groqManager.visionAnalysis(image, `${systemPrompt}\n\nNutzer-Anfrage:\n${effectiveUserPrompt}`);
+          } else {
+            rawReply = await groqManager.chatCompletion([
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: effectiveUserPrompt }
+            ]);
+          }
         } else {
-          rawReply = await groqManager.chatCompletion([
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: effectiveUserPrompt }
-          ]);
+          throw new Error(lastGeminiErr?.message || 'KI-Modell momentan ausgelastet – bitte in 2 Sekunden erneut senden.');
         }
       }
     }

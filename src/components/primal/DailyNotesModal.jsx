@@ -351,10 +351,10 @@ export default function DailyNotesModal({ isOpen, onClose, userProfile }) {
 
   meals.forEach((meal) => {
     const g = parseGramsFromMeal(meal);
-    const profile = getBiochemicalProfile(meal);
+    const profile = getBiochemicalProfile({ ...meal, serving: `${g}g` });
     const scaled = scaleBiochemicalValues(profile, g);
-    microTotals.saturatedFat += Number(scaled.saturatedFat) || 0;
-    microTotals.sugar += Number(scaled.sugar) || 0;
+    microTotals.saturatedFat += Math.min(Number(meal.fat) || 0, Number(scaled.saturatedFat) || 0);
+    microTotals.sugar += Math.min(Number(meal.carbs) || 0, Number(scaled.sugar) || 0);
     Object.keys(scaled.vitamins || {}).forEach(k => {
       if (k in microTotals) microTotals[k] += Number(scaled.vitamins[k]) || 0;
     });
