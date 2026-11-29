@@ -423,10 +423,10 @@ export default function InChatFoodCard({
           {ancestralWisdom && (
             <div className="p-3 rounded-xl bg-purple-950/20 border border-purple-500/20 text-xs">
               <span className="font-bold text-purple-300 block mb-1 text-[11px] uppercase tracking-wider">
-                Ancestrale Perspektive (Aajonus / Weston Price):
+                Ancestrale Einordnung (Aajonus Vonderplanitz & Weston A. Price):
               </span>
-              <p className="text-zinc-300 italic text-[11px] leading-relaxed">
-                "{ancestralWisdom}"
+              <p className="text-zinc-200 text-[11px] leading-relaxed">
+                {ancestralWisdom.replace(/^["„“]+|["“”]+$/g, '')}
               </p>
             </div>
           )}
@@ -444,31 +444,54 @@ export default function InChatFoodCard({
         </div>
       )}
 
-      {/* Tab 5: Scientific Studies & DOIs */}
+      {/* Tab 5: Live PubMed Scientific Studies & DOIs */}
       {activeTab === 'studies' && (
-        <div className="py-3 space-y-2 animate-in fade-in">
+        <div className="py-3 space-y-2.5 animate-in fade-in">
           {scientificStudies.map((study, idx) => {
             const isObj = typeof study === 'object' && study !== null;
+            const title = isObj ? study.title : null;
             const journal = isObj ? study.journal : 'PubMed Clinical Study';
             const finding = isObj ? study.finding : study;
-            const doi = isObj ? study.doi : '';
+            const doiRaw = isObj && study.doi ? String(study.doi).trim() : '';
+            const pmidRaw = isObj && study.pmid ? String(study.pmid).trim() : '';
+            const citedBy = isObj && Number(study.citedBy) > 0 ? Number(study.citedBy) : 0;
+
+            const cleanDoi = doiRaw.replace(/^(doi:|pmid:|\s+)/gi, '').trim();
+            const studyHref = (isObj && study.url)
+              ? study.url
+              : pmidRaw
+                ? `https://pubmed.ncbi.nlm.nih.gov/${pmidRaw}/`
+                : cleanDoi.startsWith('10.')
+                  ? `https://doi.org/${cleanDoi}`
+                  : cleanDoi.match(/^\d+$/)
+                    ? `https://pubmed.ncbi.nlm.nih.gov/${cleanDoi}/`
+                    : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(title || journal)}`;
 
             return (
-              <div key={idx} className="p-2.5 rounded-xl bg-[#12151f] border border-[#1e2433] text-xs space-y-1">
-                <div className="flex items-center justify-between text-amber-400 font-bold text-[11px]">
-                  <span>{journal}</span>
-                  {doi && (
-                    <a
-                      href={`https://doi.org/${doi.replace(/^doi:/i, '').trim()}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-amber-300 underline font-mono text-[10px]"
-                    >
-                      DOI / Link ↗
-                    </a>
-                  )}
+              <div key={idx} className="p-3 rounded-xl bg-[#12151f] border border-[#1e2433] hover:border-sky-500/40 transition-colors text-xs space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-amber-400 font-bold text-[11px] block">
+                      {journal}
+                      {citedBy > 0 ? ` • ${citedBy} Zitate` : ''}
+                    </span>
+                    {title && (
+                      <span className="text-white font-semibold text-[11px] block mt-0.5 leading-snug">
+                        {title}
+                      </span>
+                    )}
+                  </div>
+                  <a
+                    href={studyHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-mono text-[10px] flex items-center gap-1"
+                  >
+                    <span>{pmidRaw ? `PMID ${pmidRaw}` : 'PubMed / DOI'}</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
                 </div>
-                <p className="text-[11px] text-zinc-300 leading-snug">{finding}</p>
+                <p className="text-[11px] text-zinc-300 leading-relaxed">{finding}</p>
               </div>
             );
           })}

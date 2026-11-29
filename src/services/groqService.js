@@ -33,25 +33,30 @@ class GroqKeyManager {
   }
 
   // Call Groq Chat Completion with auto-retry across all keys & model fallback
-  async chatCompletion(messages, model = 'openai/gpt-oss-120b', temperature = 0.7) {
+  async chatCompletion(messages, model = 'openai/gpt-oss-120b', temperature = 0.7, options = {}) {
     if (this.keys.length === 0) throw new Error('Keine Groq API Keys konfiguriert');
-    const modelsToTry = [model, 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'].filter((v, i, a) => v && a.indexOf(v) === i);
+    const modelsToTry = [model, 'llama-3.1-8b-instant', 'openai/gpt-oss-120b'].filter((v, i, a) => v && a.indexOf(v) === i);
     let lastErr = null;
 
     for (const activeModel of modelsToTry) {
       for (let i = 0; i < this.keys.length; i++) {
         const apiKey = this.getCurrentKey();
         try {
-          return await this._makeRequest(apiKey, {
+          const payload = {
             model: activeModel,
             messages,
             temperature,
-            max_tokens: 1500
-          });
+            max_tokens: options.maxTokens || 1100
+          };
+          if (options.jsonMode) {
+            payload.response_format = { type: 'json_object' };
+          }
+          return await this._makeRequest(apiKey, payload);
         } catch (err) {
           lastErr = err;
-          if (/model.*does not exist|model_not_found|decommissioned/i.test(err.message)) {
-            break; // switch to next model immediately
+          if (/model.*does not exist|model_not_found|decommissioned|in organization/i.test(err.message)) {
+            this.rotateKey();
+            break; // org-level TPM or missing model -> immediately switch to next model!
           }
           console.warn(`⚠️ Groq Key #${this.currentIndex + 1} failed: ${err.message}. Rotating...`);
           this.rotateKey();

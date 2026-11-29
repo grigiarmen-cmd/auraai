@@ -291,28 +291,50 @@ Gib NUR ein valides JSON-Array mit 3 Objekten zurück:
 ]`;
 
   let aiAlternatives = null;
-  const keyCount = Math.max(1, (geminiPool.keys || []).length);
 
-  for (let attempt = 0; attempt < keyCount; attempt++) {
+  // Fast bounded AI call: Groq primary (~0.5s) with Gemini 2.5 Flash fallback (< 4.5s)
+  try {
+    const groqService = require('../src/services/groqService');
+    const groqRaw = await Promise.race([
+      groqService.chatCompletion(
+        [
+          { role: 'system', content: 'Antworte ausschließlich mit einem validen JSON-Array auf Deutsch ohne Markdown.' },
+          { role: 'user', content: prompt }
+        ],
+        'llama-3.1-8b-instant',
+        0.3,
+        { maxTokens: 650 }
+      ),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))
+    ]);
+    const arrMatch = (groqRaw || '').replace(/```json/gi, '').replace(/```/g, '').match(/\[[\s\S]*\]/);
+    if (arrMatch) {
+      const parsed = JSON.parse(arrMatch[0]);
+      if (Array.isArray(parsed) && parsed.length > 0) aiAlternatives = parsed;
+    }
+  } catch (_) {}
+
+  if (!aiAlternatives) {
     const apiKey = geminiPool.getCurrentKey();
-    if (!apiKey) break;
-    try {
-      const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
-      const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-lite',
-        contents: [{ role: 'user', parts: [{ text: prompt }] }]
-      });
-      const raw = (res.text || '').replace(/```json/gi, '').replace(/```/g, '').trim();
-      const arrMatch = raw.match(/\[[\s\S]*\]/);
-      if (arrMatch) {
-        const parsed = JSON.parse(arrMatch[0]);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          aiAlternatives = parsed;
-          break;
+    if (apiKey) {
+      try {
+        const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+        const res = await Promise.race([
+          ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: [{ role: 'user', parts: [{ text: prompt }] }]
+          }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4500))
+        ]);
+        const raw = (res.text || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+        const arrMatch = raw.match(/\[[\s\S]*\]/);
+        if (arrMatch) {
+          const parsed = JSON.parse(arrMatch[0]);
+          if (Array.isArray(parsed) && parsed.length > 0) aiAlternatives = parsed;
         }
+      } catch (e) {
+        geminiPool.rotateKey();
       }
-    } catch (e) {
-      geminiPool.rotateKey();
     }
   }
 
@@ -444,33 +466,27 @@ module.exports = async (req, res) => {
         product = await resolveProductViaGoogleSearch(resolvedCode, true);
       }
 
-      // If OpenFoodFacts/FDDB found name+macros but had empty ingredients, enrich ingredients via Google Search!
+      // If OpenFoodFacts/FDDB found name+macros, only enrich ingredients if missing (max 1 fast 3.5s check)
       if (product && !(product.ingredients_text_de || product.ingredients_text)) {
-        const enriched = await resolveProductViaGoogleSearch(`${product.brands || ''} ${product.product_name_de || product.product_name} ${resolvedCode}`.trim(), false);
+        const enriched = await Promise.race([
+          resolveProductViaGoogleSearch(`${product.brands || ''} ${product.product_name_de || product.product_name} ${resolvedCode}`.trim(), false),
+          new Promise(r => setTimeout(() => r(null), 3500))
+        ]);
         if (enriched && enriched.ingredients_text) {
           product.ingredients_text = enriched.ingredients_text;
         }
       }
     }
 
-    // Mode B: Product Name Search (e.g. "Alnatura Ziegenjoghurt")
+    // Mode B: Product Name Search (e.g. "Alnatura Ziegenjoghurt" or "Bio Freilandeier")
     if (!product && resolvedCode && !isNumericBarcode) {
-      const [fddbMatches, webMatch] = await Promise.all([
-        searchFoodDatabase(resolvedCode).catch(() => []),
-        resolveProductViaGoogleSearch(resolvedCode, false)
-      ]);
-
-      if (webMatch && webMatch.product_name) {
-        product = webMatch;
-        if (fddbMatches[0]?.image && !product.image_url) {
-          product.image_url = fddbMatches[0].image;
-        }
-      } else if (fddbMatches.length > 0) {
+      const fddbMatches = await searchFoodDatabase(resolvedCode).catch(() => []);
+      if (fddbMatches.length > 0) {
         const top = fddbMatches[0];
         product = {
           product_name: top.name,
           brands: top.producer || '',
-          ingredients_text: '',
+          ingredients_text: top.warning || '',
           image_url: top.image || null,
           nutriments: {
             'energy-kcal_100g': pickNum(top.calories, 0),
@@ -479,6 +495,14 @@ module.exports = async (req, res) => {
             'carbohydrates_100g': pickNum(top.carbs, 0)
           }
         };
+      } else {
+        const webMatch = await Promise.race([
+          resolveProductViaGoogleSearch(resolvedCode, false),
+          new Promise(r => setTimeout(() => r(null), 5000))
+        ]);
+        if (webMatch && webMatch.product_name) {
+          product = webMatch;
+        }
       }
     }
 
@@ -529,7 +553,10 @@ module.exports = async (req, res) => {
 
     const nearbyStores = await nearbyStoresPromise;
     const [analysis, cheaperAlternatives] = await Promise.all([
-      generateDeepScienceAnalysis(productName, rawIngrText, detectedToxins),
+      generateDeepScienceAnalysis(productName, rawIngrText, detectedToxins, {
+        brandName,
+        nutriments: product.nutriments || {}
+      }),
       generateCheaperLocalAlternatives(productName, brandName, rawIngrText, nearbyStores)
     ]);
 

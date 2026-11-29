@@ -815,10 +815,10 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
                   {productData.science?.ancestralPerspective && (
                     <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/10 to-transparent border border-amber-500/20">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-2">
-                        Ancestrale Perspektive (Aajonus / Weston Price)
+                        Ancestrale Einordnung (Aajonus Vonderplanitz & Weston A. Price)
                       </h4>
-                      <p className="text-zinc-300 italic text-xs leading-relaxed">
-                        "{productData.science?.ancestralPerspective}"
+                      <p className="text-zinc-200 text-xs leading-relaxed">
+                        {String(productData.science.ancestralPerspective).replace(/^["„“]+|["“”]+$/g, '')}
                       </p>
                     </div>
                   )}
@@ -845,25 +845,37 @@ export default function BarcodeScannerModal({ isOpen, onClose, onOpenMapWithStor
               {/* Tab: Studies */}
               {activeTab === 'studies' && (
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Peer-Reviewed Studien & DOIs:</h4>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Reale Peer-Reviewed PubMed-Studien & DOIs:</h4>
                   {productData.science?.scientificStudies?.map((study, idx) => {
                     const doiClean = study.doi ? study.doi.replace(/^(doi:|pmid:|\s+)/gi, '').trim() : '';
-                    const studyUrl = doiClean.startsWith('10.') 
-                      ? `https://doi.org/${doiClean}` 
-                      : (doiClean.match(/^\d+$/) ? `https://pubmed.ncbi.nlm.nih.gov/${doiClean}/` : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(study.journal + ' ' + study.finding)}`);
+                    const studyUrl = study.url
+                      ? study.url
+                      : study.pmid
+                        ? `https://pubmed.ncbi.nlm.nih.gov/${study.pmid}/`
+                        : doiClean.startsWith('10.')
+                          ? `https://doi.org/${doiClean}`
+                          : (doiClean.match(/^\d+$/) ? `https://pubmed.ncbi.nlm.nih.gov/${doiClean}/` : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent((study.title || study.journal) + ' ' + study.finding)}`);
 
                     return (
                       <div key={idx} className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2 hover:border-amber-500/40 transition-colors">
-                        <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="font-bold text-amber-400">{study.journal}</span>
+                        <div className="flex items-start justify-between text-xs gap-2">
+                          <div>
+                            <span className="font-bold text-amber-400 block">
+                              {study.journal}
+                              {Number(study.citedBy) > 0 ? ` • ${study.citedBy} Zitate` : ''}
+                            </span>
+                            {study.title && (
+                              <span className="font-semibold text-white block mt-0.5 leading-snug">{study.title}</span>
+                            )}
+                          </div>
                           <a
                             href={studyUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-mono text-[11px] flex items-center gap-1.5 transition-all border border-amber-500/20"
+                            className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-mono text-[11px] flex items-center gap-1.5 transition-all border border-amber-500/20"
                             title="Studie auf PubMed / DOI öffnen"
                           >
-                            <span>{study.doi || 'Studie ansehen'}</span>
+                            <span>{study.pmid ? `PMID ${study.pmid}` : (study.doi || 'PubMed')}</span>
                             <ExternalLink size={12} />
                           </a>
                         </div>
